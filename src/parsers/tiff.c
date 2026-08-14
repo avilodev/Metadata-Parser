@@ -7,8 +7,6 @@ bool tiff_matches(const uint8_t *buf, size_t len) {
     if (len < 4) return false;
     if (buf[0] == 'I' && buf[1] == 'I' && buf[2] == 0x2A && buf[3] == 0x00) return true;
     if (buf[0] == 'M' && buf[1] == 'M' && buf[2] == 0x00 && buf[3] == 0x2A) return true;
-    /* TODO: BigTIFF magic 0x002B (II+\0 or MM\0+) and camera raw variants
-     *       (CR2 "CR" marker at offset 8, NEF/DNG just have TIFF magic). */
     return false;
 }
 

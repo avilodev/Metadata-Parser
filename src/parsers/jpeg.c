@@ -4,12 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 #include "parsers/exif.h"
-
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
+#include "parsers/icc.h"
+#include "parsers/iptc.h"
+#include "parsers/xmp.h"
 
 bool jpeg_matches(const uint8_t *buf, size_t len) {
     return len >= 3 && buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF;
@@ -84,17 +84,45 @@ static void handle_app1(const uint8_t *seg, uint16_t slen, MetadataList *out) {
     }
 
     static const char XMP_ID[] = "http://ns.adobe.com/xap/1.0/";
-    size_t xmp_id_len = sizeof(XMP_ID); /* includes terminating NUL */
+    size_t xmp_id_len = sizeof(XMP_ID);
     if (plen >= xmp_id_len && memcmp(p, XMP_ID, xmp_id_len) == 0) {
-        size_t xmp_len = plen - xmp_id_len;
-        metadata_addf(out, "XMP", "present (%zu bytes — TODO full RDF/XML parse)", xmp_len);
-        /* TODO: scan for xmp:CreateDate, photoshop:DateCreated, xmp:Rating,
-         *       dc:subject, aux:Lens, GPano:* (Google 360 photos),
-         *       Apple HDRGainMap / auxiliary data URIs. */
+        xmp_parse(p + xmp_id_len, plen - xmp_id_len, out);
         return;
     }
 
     metadata_add(out, "APP1", "present (unknown identifier)");
+}
+
+static void handle_app2(const uint8_t *seg, uint16_t slen, MetadataList *out) {
+    static const char ICC_ID[] = "ICC_PROFILE";
+    if (slen < 2 + sizeof(ICC_ID) + 2) {
+        metadata_add(out, "APP2", "present");
+        return;
+    }
+    const uint8_t *p = seg + 2;
+    size_t plen = (size_t)slen - 2;
+    if (memcmp(p, ICC_ID, sizeof(ICC_ID)) != 0) {
+        metadata_add(out, "APP2", "present");
+        return;
+    }
+    size_t off = sizeof(ICC_ID) + 2;
+    metadata_addf(out, "ICC Chunk", "%u of %u", p[sizeof(ICC_ID)], p[sizeof(ICC_ID) + 1]);
+    if (plen > off) icc_parse(p + off, plen - off, out);
+}
+
+static void handle_app13(const uint8_t *seg, uint16_t slen, MetadataList *out) {
+    static const char PS_ID[] = "Photoshop 3.0";
+    if (slen < 2 + sizeof(PS_ID)) {
+        metadata_add(out, "APP13", "present");
+        return;
+    }
+    const uint8_t *p = seg + 2;
+    size_t plen = (size_t)slen - 2;
+    if (memcmp(p, PS_ID, sizeof(PS_ID)) != 0) {
+        metadata_add(out, "APP13", "present");
+        return;
+    }
+    iptc_parse_irb(p + sizeof(PS_ID), plen - sizeof(PS_ID), out);
 }
 
 int jpeg_parse(const char *path, MetadataList *out) {
@@ -118,11 +146,11 @@ int jpeg_parse(const char *path, MetadataList *out) {
 
         uint8_t marker = buf[off++];
 
-        if (marker == 0xD9) break;               /* EOI */
-        if (marker == 0xDA) break;               /* SOS — compressed scan data */
-        if (marker == 0x00) continue;            /* stuffed byte */
-        if (marker == 0x01) continue;            /* TEM — no payload */
-        if (marker >= 0xD0 && marker <= 0xD7) continue; /* RSTn — no payload */
+        if (marker == 0xD9) break;
+        if (marker == 0xDA) break;
+        if (marker == 0x00) continue;
+        if (marker == 0x01) continue;
+        if (marker >= 0xD0 && marker <= 0xD7) continue;
 
         if (off + 2 > size) break;
         uint16_t slen = be16(buf + off);
@@ -138,13 +166,10 @@ int jpeg_parse(const char *path, MetadataList *out) {
         } else if (marker == 0xE1) {
             handle_app1(seg, slen, out);
         } else if (marker == 0xE2) {
-            /* TODO: ICC_PROFILE, FlashPix */
-            metadata_add(out, "APP2", "present");
+            handle_app2(seg, slen, out);
         } else if (marker == 0xED) {
-            /* TODO: Photoshop IRB / IPTC IIM (8BIM records) */
-            metadata_add(out, "APP13", "present (Photoshop/IPTC — TODO)");
+            handle_app13(seg, slen, out);
         } else if (marker == 0xEE) {
-            /* TODO: Adobe APP14 transform info */
             metadata_add(out, "APP14 (Adobe)", "present");
         } else if (marker == 0xFE) {
             handle_comment(seg, slen, out);

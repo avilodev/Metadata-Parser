@@ -2,15 +2,8 @@
 
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
-
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 bool bmp_matches(const uint8_t *buf, size_t len) {
     return len >= 2 && buf[0] == 'B' && buf[1] == 'M';
@@ -74,7 +67,6 @@ int bmp_parse(const char *path, MetadataList *out) {
     const uint8_t *dib = buf + 14;
 
     if (dib_size == 12) {
-        /* BITMAPCOREHEADER */
         int32_t w = (int32_t)(uint32_t)le16(dib + 4);
         int32_t h = (int32_t)(uint32_t)le16(dib + 6);
         metadata_addf(out, "Width",     "%d px", w);
@@ -102,7 +94,6 @@ int bmp_parse(const char *path, MetadataList *out) {
         if (clr_used > 0)
             metadata_addf(out, "Colors Used", "%u", clr_used);
         if (dib_size >= 108) {
-            /* BITMAPV4HEADER — color space and gamma */
             uint32_t cs_type = le32(dib + 36);
             if (cs_type == 0x73524742) metadata_add(out, "Color Space", "sRGB");
             else if (cs_type == 0x57696E20) metadata_add(out, "Color Space", "Windows default");

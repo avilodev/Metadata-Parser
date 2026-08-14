@@ -2,20 +2,13 @@
 
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 
 static const uint8_t SQLITE_MAGIC[] = "SQLite format 3";
 
 bool sqlite_db_matches(const uint8_t *buf, size_t len) {
     return len >= 16 && memcmp(buf, SQLITE_MAGIC, 16) == 0;
-}
-
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-static uint32_t be32(const uint8_t *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16)
-         | ((uint32_t)p[2] << 8)  |  (uint32_t)p[3];
 }
 
 static const char *text_encoding(uint32_t v) {

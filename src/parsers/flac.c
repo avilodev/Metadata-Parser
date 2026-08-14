@@ -5,22 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 
 bool flac_matches(const uint8_t *buf, size_t len) {
     return len >= 4 && buf[0] == 'f' && buf[1] == 'L'
                     && buf[2] == 'a' && buf[3] == 'C';
-}
-
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-static uint32_t be24(const uint8_t *p) {
-    return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
-}
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 static void parse_streaminfo(const uint8_t *d, uint32_t len, MetadataList *out) {
@@ -31,11 +21,6 @@ static void parse_streaminfo(const uint8_t *d, uint32_t len, MetadataList *out) 
     metadata_addf(out, "Min Frame Size", "%u bytes",   be24(d + 4));
     metadata_addf(out, "Max Frame Size", "%u bytes",   be24(d + 7));
 
-    /* 64-bit packed field at d[10..17]:
-     * bits 63-44: sample_rate (20 bits)
-     * bits 43-41: channels - 1 (3 bits)
-     * bits 40-36: bits_per_sample - 1 (5 bits)
-     * bits 35-0:  total_samples (36 bits) */
     uint64_t packed = 0;
     for (int i = 0; i < 8; i++) packed = (packed << 8) | d[10 + i];
 
@@ -58,7 +43,6 @@ static void parse_streaminfo(const uint8_t *d, uint32_t len, MetadataList *out) 
         else       metadata_addf(out, "Duration", "%um %.2fs (%.2f sec total)", m, s, dur);
     }
 
-    /* MD5 of decoded audio */
     const uint8_t *md5 = d + 18;
     bool all_zero = true;
     for (int i = 0; i < 16; i++) if (md5[i]) { all_zero = false; break; }
@@ -90,7 +74,6 @@ static void parse_vorbis_comment(const uint8_t *d, uint32_t len, MetadataList *o
         off += 4;
         if (off + clen > len) break;
 
-        /* Split "KEY=value" */
         const char *entry = (const char *)(d + off);
         uint32_t    elen  = clen;
         size_t      eq    = 0;
@@ -100,7 +83,6 @@ static void parse_vorbis_comment(const uint8_t *d, uint32_t len, MetadataList *o
             char key[128] = {0};
             size_t klen = eq < sizeof(key) - 1 ? eq : sizeof(key) - 1;
             memcpy(key, entry, klen);
-            /* Capitalise first letter, lowercase rest for readability */
             for (size_t j = 0; j < klen; j++) {
                 key[j] = (j == 0) ? (char)(key[j] >= 'a' && key[j] <= 'z'
                                     ? key[j] - 32 : key[j])
@@ -141,9 +123,6 @@ int flac_parse(const char *path, MetadataList *out) {
         switch (block_type) {
             case 0: parse_streaminfo    (buf + off, block_len, out); break;
             case 4: parse_vorbis_comment(buf + off, block_len, out); break;
-            /* TODO: block type 6 = PICTURE (album art dimensions, MIME type, description)
-             *       block type 3 = SEEKTABLE
-             *       block type 5 = CUESHEET */
         }
 
         off += block_len;

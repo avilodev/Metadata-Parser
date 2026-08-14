@@ -4,15 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
-
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 bool zip_matches(const uint8_t *buf, size_t len) {
     if (len < 4) return false;
@@ -35,11 +28,8 @@ static const char *compression_method(uint16_t m) {
     return "other";
 }
 
-/* Detect if this ZIP is a well-known container format */
 static const char *detect_container(const uint8_t *buf, size_t size) {
-    /* APK / AAB */
     if (size > 100) {
-        /* Check for AndroidManifest.xml or META-INF/MANIFEST.MF */
         const char *p = (const char *)buf;
         for (size_t i = 0; i + 8 < size; i++) {
             if (memcmp(p + i, "META-INF", 8) == 0) return "JAR/APK";
@@ -63,8 +53,6 @@ int zip_parse(const char *path, MetadataList *out) {
     metadata_add (out, "Format",    "ZIP");
     metadata_addf(out, "File Size", "%zu bytes", size);
 
-    /* Locate End of Central Directory (EOCD): scan backwards for signature 0x06054b50.
-     * EOCD is 22 bytes + comment (max 65535), so scan last 65557 bytes. */
     size_t scan_start = size >= 65557 ? size - 65557 : 0;
     const uint8_t *eocd = NULL;
     for (size_t i = size >= 4 ? size - 4 : 0; i >= scan_start; i--) {
@@ -97,7 +85,6 @@ int zip_parse(const char *path, MetadataList *out) {
     bool is_zip64 = (total_entries == 0xFFFF || cd_offset == 0xFFFFFFFF);
     if (is_zip64) {
         metadata_add(out, "ZIP64", "yes");
-        /* TODO: parse ZIP64 EOCD locator and record for true values */
     }
 
     if (disk_num != 0 || start_disk != 0 || disk_entries != total_entries)
@@ -109,7 +96,6 @@ int zip_parse(const char *path, MetadataList *out) {
         free(cmt);
     }
 
-    /* Walk Central Directory */
     if (cd_offset == 0xFFFFFFFF || cd_offset + cd_size > size) {
         file_io_munmap(buf, size);
         return 0;
@@ -170,7 +156,6 @@ int zip_parse(const char *path, MetadataList *out) {
     if (encrypted_count > 0)
         metadata_addf(out, "Encrypted Entries", "%u", encrypted_count);
 
-    /* Container detection */
     const char *container = detect_container(buf, size < 8192 ? size : 8192);
     if (container) metadata_add(out, "Container Type", container);
 

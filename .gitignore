@@ -1,3 +1,5 @@
 bin/
 obj/
-tests/
+tests/*
+!tests/make_fixtures.py
+!tests/make_fixtures_ext.py

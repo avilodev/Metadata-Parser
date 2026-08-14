@@ -10,7 +10,7 @@
 typedef struct WorkerArg {
     const char   *path;
     int           rc;
-    const char   *parser_name;
+    const char   *parser_name; 
     MetadataList  metadata;
     int           spawned;
 } WorkerArg;
@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    int        n       = argc - 1;
+    int n = argc - 1;
     pthread_t *threads = calloc((size_t)n, sizeof(pthread_t));
     WorkerArg *args    = calloc((size_t)n, sizeof(WorkerArg));
     if (!threads || !args) {

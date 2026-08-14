@@ -153,12 +153,6 @@ int elf_parse(const char *path, MetadataList *out) {
         metadata_addf(out, "Section Hdr Count","%u",     e_shnum);
     }
 
-    /* TODO: walk program headers — identify PT_INTERP (dynamic linker path)
-     *       and PT_DYNAMIC (then follow DT_NEEDED for shared lib deps).
-     * TODO: walk section headers, resolve names via .shstrtab.
-     * TODO: extract build-id from .note.gnu.build-id.
-     * TODO: report whether stripped (no .symtab section). */
-
     file_io_munmap(buf, size);
     return 0;
 }

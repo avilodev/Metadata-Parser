@@ -36,6 +36,26 @@ int metadata_add(MetadataList *list, const char *key, const char *value) {
     return 0;
 }
 
+bool metadata_has(const MetadataList *list, const char *key, const char *value) {
+    for (size_t i = 0; i < list->count; i++) {
+        if (strcmp(list->entries[i].key, key) == 0 &&
+            strcmp(list->entries[i].value, value) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int metadata_merge_unique(MetadataList *dst, const MetadataList *src) {
+    for (size_t i = 0; i < src->count; i++) {
+        const char *k = src->entries[i].key;
+        const char *v = src->entries[i].value;
+        if (metadata_has(dst, k, v)) continue;
+        if (metadata_add(dst, k, v) != 0) return -1;
+    }
+    return 0;
+}
+
 int metadata_addf(MetadataList *list, const char *key, const char *fmt, ...) {
     va_list ap, ap2;
     va_start(ap, fmt);

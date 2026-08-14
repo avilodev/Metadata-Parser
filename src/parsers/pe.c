@@ -5,18 +5,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "byteorder.h"
 #include "file_io.h"
-
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static uint64_t le64(const uint8_t *p) {
-    return (uint64_t)le32(p) | ((uint64_t)le32(p + 4) << 32);
-}
 
 bool pe_matches(const uint8_t *buf, size_t len) {
     return len >= 2 && buf[0] == 'M' && buf[1] == 'Z';
@@ -101,7 +91,6 @@ static void decode_char_flags(uint16_t cf, MetadataList *out) {
     if (pos) metadata_add(out, "Characteristics", buf);
 }
 
-/* Convert section RVA to file offset */
 static uint32_t rva_to_foff(const uint8_t *buf, size_t size,
                              uint32_t sec_off, uint16_t nsecs, uint32_t rva) {
     for (uint16_t i = 0; i < nsecs; i++) {
@@ -124,7 +113,6 @@ static void parse_imports(const uint8_t *buf, size_t size,
     if (foff == 0 || foff + 20 > size) return;
 
     uint32_t dll_count = 0;
-    /* Each IMAGE_IMPORT_DESCRIPTOR is 20 bytes; sentinel is all zeros */
     while (foff + 20 <= size && dll_count < 64) {
         uint32_t orig_thunk = le32(buf + foff);
         uint32_t name_rva   = le32(buf + foff + 12);
@@ -169,7 +157,6 @@ int pe_parse(const char *path, MetadataList *out) {
         return 0;
     }
 
-    /* COFF header at pe_off + 4 */
     const uint8_t *coff = buf + pe_off + 4;
     if (pe_off + 24 > size) { file_io_munmap(buf, size); return 0; }
 
@@ -194,7 +181,6 @@ int pe_parse(const char *path, MetadataList *out) {
             metadata_add(out, "Timestamp Note", "zeroed (reproducible build)");
     }
 
-    /* Optional header at pe_off + 24 */
     uint32_t oh_off = pe_off + 24;
     if (oh_off + opt_hdr_size > size || opt_hdr_size < 2) {
         file_io_munmap(buf, size);
@@ -243,26 +229,22 @@ int pe_parse(const char *path, MetadataList *out) {
         metadata_addf(out, "Required Subsystem Version", "%u.%u", maj_ss, min_ss);
     }
 
-    /* Data directories */
     uint32_t dd_off   = oh_off + (is64 ? 112u : 96u);
     uint32_t num_dirs = (opt_hdr_size >= (is64 ? 116u : 100u))
                         ? le32(oh + (is64 ? 108u : 92u)) : 0;
 
-    /* Security directory (Authenticode) */
     if (num_dirs >= 5 && dd_off + 4 * 8 + 8 <= oh_off + opt_hdr_size) {
         uint32_t sec_rva  = le32(buf + dd_off + 4 * 8);
         uint32_t sec_size = le32(buf + dd_off + 4 * 8 + 4);
         metadata_add(out, "Authenticode Signature", (sec_rva || sec_size) ? "present" : "absent");
     }
 
-    /* .NET CLR directory */
     if (num_dirs >= 15 && dd_off + 14 * 8 + 8 <= oh_off + opt_hdr_size) {
         uint32_t clr_rva  = le32(buf + dd_off + 14 * 8);
         uint32_t clr_size = le32(buf + dd_off + 14 * 8 + 4);
         if (clr_rva || clr_size) metadata_add(out, "CLR/.NET", "yes");
     }
 
-    /* Section headers */
     uint32_t sec_hdr_off = oh_off + opt_hdr_size;
     if (num_sections > 0 && sec_hdr_off + (uint32_t)num_sections * 40 <= size) {
         char section_list[512] = {0}; size_t spos = 0;
@@ -276,16 +258,11 @@ int pe_parse(const char *path, MetadataList *out) {
         metadata_add(out, "Sections", section_list);
     }
 
-    /* Import table */
     if (num_dirs >= 2 && dd_off + 8 + 8 <= oh_off + opt_hdr_size) {
         uint32_t import_rva = le32(buf + dd_off + 8);
         if (import_rva)
             parse_imports(buf, size, import_rva, num_sections, sec_hdr_off, out);
     }
-
-    /* TODO: parse .rsrc section for VERSION_INFO resource (company, product, file version)
-     *       walk IMAGE_RESOURCE_DIRECTORY → find RT_VERSION (16) entry
-     *       decode VS_VERSIONINFO / StringFileInfo / StringTable */
 
     file_io_munmap(buf, size);
     return 0;

@@ -2,15 +2,12 @@
 
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 
 bool gif_matches(const uint8_t *buf, size_t len) {
     return len >= 6 && buf[0] == 'G' && buf[1] == 'I' && buf[2] == 'F'
         && (memcmp(buf, "GIF87a", 6) == 0 || memcmp(buf, "GIF89a", 6) == 0);
-}
-
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
 }
 
 static size_t skip_sub_blocks(const uint8_t *buf, size_t size, size_t off) {
@@ -70,10 +67,9 @@ int gif_parse(const char *path, MetadataList *out) {
     while (off < size) {
         uint8_t introducer = buf[off++];
 
-        if (introducer == 0x3B) break; /* Trailer */
+        if (introducer == 0x3B) break;
 
         if (introducer == 0x2C) {
-            /* Image descriptor */
             frame_count++;
             if (off + 9 > size) break;
             uint8_t local_packed = buf[off + 8];
@@ -82,21 +78,19 @@ int gif_parse(const char *path, MetadataList *out) {
             off += 9;
             if (has_lct) off += (size_t)(1u << (lct_flag + 1)) * 3;
             if (off >= size) break;
-            off++;                          /* LZW minimum code size */
+            off++;
             off = skip_sub_blocks(buf, size, off);
             continue;
         }
 
         if (introducer == 0x21) {
-            /* Extension */
             if (off >= size) break;
             uint8_t label = buf[off++];
 
             if (label == 0xF9 && off + 2 < size) {
-                /* Graphic Control Extension */
                 uint8_t block_sz = buf[off++];
                 if (block_sz >= 4 && off + 4 <= size) {
-                    uint16_t delay = le16(buf + off + 1); /* 1/100 sec */
+                    uint16_t delay = le16(buf + off + 1);
                     if (delay < min_delay) min_delay = delay;
                     if (delay > max_delay) max_delay = delay;
                     off += block_sz;
@@ -108,10 +102,8 @@ int gif_parse(const char *path, MetadataList *out) {
             }
 
             if (label == 0xFE) {
-                /* Comment Extension */
                 size_t start = off;
                 off = skip_sub_blocks(buf, size, off);
-                /* Collect comment text from sub-blocks */
                 size_t pos = start;
                 while (pos < off && comment_len + 1 < sizeof(comment)) {
                     uint8_t bsz = buf[pos++];
@@ -127,7 +119,6 @@ int gif_parse(const char *path, MetadataList *out) {
             }
 
             if (label == 0xFF && off + 12 <= size) {
-                /* Application Extension */
                 uint8_t block_sz = buf[off++];
                 if (block_sz == 11 && off + 11 <= size) {
                     if (memcmp(buf + off, "NETSCAPE2.0", 11) == 0) {

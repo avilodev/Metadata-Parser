@@ -2,20 +2,13 @@
 
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 #include "parsers/exif.h"
 
 bool webp_matches(const uint8_t *buf, size_t len) {
     return len >= 12 && buf[0] == 'R' && buf[1] == 'I' && buf[2] == 'F' && buf[3] == 'F'
                      && buf[8] == 'W' && buf[9] == 'E' && buf[10] == 'B' && buf[11] == 'P';
-}
-
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-static uint32_t le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 int webp_parse(const char *path, MetadataList *out) {
@@ -34,7 +27,6 @@ int webp_parse(const char *path, MetadataList *out) {
     uint32_t riff_size = le32(buf + 4);
     metadata_addf(out, "RIFF Chunk Size", "%u bytes", riff_size);
 
-    /* Walk chunks starting after RIFF header (12 bytes) */
     size_t off = 12;
     bool got_vp8x = false;
 
@@ -49,7 +41,6 @@ int webp_parse(const char *path, MetadataList *out) {
 
         if (memcmp(type, "VP8 ", 4) == 0) {
             metadata_add(out, "Codec", "VP8 (lossy)");
-            /* VP8 bitstream: first 3 bytes = frame tag, then start code 0x9D 0x01 0x2A */
             if (csize >= 10 && cdata[3] == 0x9D && cdata[4] == 0x01 && cdata[5] == 0x2A) {
                 uint16_t wp = le16(cdata + 6);
                 uint16_t hp = le16(cdata + 8);
@@ -66,7 +57,6 @@ int webp_parse(const char *path, MetadataList *out) {
             }
         } else if (memcmp(type, "VP8L", 4) == 0) {
             metadata_add(out, "Codec", "VP8L (lossless)");
-            /* VP8L: signature 0x2F, then 28-bit packed (14-bit width-1, 14-bit height-1) */
             if (csize >= 5 && cdata[0] == 0x2F) {
                 uint32_t bits = (uint32_t)cdata[1]
                              | ((uint32_t)cdata[2] << 8)
@@ -88,7 +78,6 @@ int webp_parse(const char *path, MetadataList *out) {
             metadata_add(out, "EXIF",        (flags >> 3) & 1 ? "yes" : "no");
             metadata_add(out, "XMP",         (flags >> 2) & 1 ? "yes" : "no");
             metadata_add(out, "Animation",   (flags >> 1) & 1 ? "yes" : "no");
-            /* Canvas width/height stored as (value - 1) in 3 bytes LE */
             uint32_t w = ((uint32_t)cdata[4] | ((uint32_t)cdata[5] << 8)
                                               | ((uint32_t)cdata[6] << 16)) + 1;
             uint32_t h = ((uint32_t)cdata[7] | ((uint32_t)cdata[8] << 8)
@@ -100,7 +89,6 @@ int webp_parse(const char *path, MetadataList *out) {
             metadata_addf(out, "Animation Loop Count",
                           loop == 0 ? "infinite" : "%u", loop);
         } else if (memcmp(type, "ANMF", 4) == 0 && csize >= 24) {
-            /* TODO: count animation frames */
             (void)got_vp8x;
         } else if (memcmp(type, "EXIF", 4) == 0) {
             exif_parse_tiff(cdata, csize, out);
@@ -110,7 +98,7 @@ int webp_parse(const char *path, MetadataList *out) {
             metadata_addf(out, "ICC Profile", "present (%u bytes)", csize);
         }
 
-        off += csize + (csize & 1); /* chunks are word-aligned */
+        off += csize + (csize & 1);
     }
 
     file_io_munmap(buf, size);

@@ -43,8 +43,6 @@ typedef struct TagName {
     const char *name;
 } TagName;
 
-/* ---------- Tag name tables ---------- */
-
 static const TagName TAGS_IMAGE[] = {
     {0x0100,"ImageWidth"},{0x0101,"ImageHeight"},{0x0102,"BitsPerSample"},
     {0x0103,"Compression"},{0x0106,"PhotometricInterpretation"},
@@ -142,8 +140,6 @@ static const char *lookup_tag_name(const TagName *t, uint16_t tag) {
     return NULL;
 }
 
-/* ---------- Byte-order readers ---------- */
-
 static uint16_t rd16(const Ctx *c, const uint8_t *p) {
     return c->le ? (uint16_t)(p[0] | ((uint16_t)p[1] << 8))
                  : (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
@@ -173,8 +169,6 @@ static uint32_t read_any_int(const Ctx *c, uint16_t type, const uint8_t *p) {
     }
     return 0;
 }
-
-/* ---------- Enum stringifiers ---------- */
 
 static const char *enum_orientation(uint32_t v) {
     static const char *t[] = {
@@ -273,8 +267,6 @@ static void fmt_flash(uint32_t v, char *buf, size_t n) {
     snprintf(buf, n, "0x%02x (%s, %s%s)", v, fired, mode, redeye);
 }
 
-/* ---------- Value access ---------- */
-
 static const uint8_t *value_ptr(const Ctx *c, uint16_t type, uint32_t count,
                                 uint32_t val_off, const uint8_t *slot) {
     if (type < 1 || type > 12) return NULL;
@@ -296,8 +288,6 @@ static double rat_s(const Ctx *c, const uint8_t *p) {
     uint32_t d = rd32(c, p + 4);
     return d == 0 ? 0.0 : (double)n / (double)d;
 }
-
-/* ---------- Generic fallback formatters ---------- */
 
 static void format_num_list(const Ctx *c, uint16_t type,
                             const uint8_t *vp, uint32_t cnt,
@@ -347,13 +337,11 @@ static void format_ascii(const uint8_t *vp, uint32_t cnt,
     out[copy] = 0;
 }
 
-/* ---------- Per-tag dispatch ---------- */
-
 static bool special_exif(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
                          const uint8_t *vp, char *key) {
     char v[256];
     switch (tag) {
-        case 0x829A: /* ExposureTime */
+        case 0x829A:
             if (type == T_RATIONAL && cnt >= 1) {
                 uint32_t n = rd32(c, vp), d = rd32(c, vp + 4);
                 if (d == 0) snprintf(v, sizeof(v), "n/a");
@@ -364,37 +352,36 @@ static bool special_exif(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x829D: /* FNumber */
+        case 0x829D:
             if (type == T_RATIONAL && cnt >= 1) {
                 snprintf(v, sizeof(v), "f/%.1f", rat_u(c, vp));
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x920A: /* FocalLength */
+        case 0x920A:
             if (type == T_RATIONAL && cnt >= 1) {
                 snprintf(v, sizeof(v), "%.1f mm", rat_u(c, vp));
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0xA405: /* FocalLengthIn35mmFilm */
+        case 0xA405:
             if (cnt >= 1) {
                 snprintf(v, sizeof(v), "%u mm", read_any_int(c, type, vp));
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x9204: /* ExposureBiasValue */
+        case 0x9204:
             if (type == T_SRATIONAL && cnt >= 1) {
                 double b = rat_s(c, vp);
                 snprintf(v, sizeof(v), "%+.2f EV", b);
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x9202: /* ApertureValue (APEX) -> f-number */
+        case 0x9202:
             if (type == T_RATIONAL && cnt >= 1) {
                 double apex = rat_u(c, vp);
                 double fn = 1.0;
                 for (double i = 0; i < apex / 2.0; i += 0.001) fn *= 1.001;
-                /* TODO: compute pow(sqrt(2), apex) via libm once -lm is added */
                 snprintf(v, sizeof(v), "%.2f (APEX, f/%.1f est.)", apex, fn);
                 metadata_add(c->out, key, v);
                 return true;
@@ -415,16 +402,16 @@ static bool special_exif(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
         case 0xA217: metadata_add(c->out, key, enum_sensing_method    (read_any_int(c,type,vp))); return true;
         case 0xA401: metadata_add(c->out, key, enum_custom_rendered   (read_any_int(c,type,vp))); return true;
 
-        case 0x9000: /* ExifVersion */
-        case 0xA000: /* FlashpixVersion */
+        case 0x9000:
+        case 0xA000:
             if (cnt == 4) {
                 metadata_addf(c->out, key, "%c%c%c%c", vp[0], vp[1], vp[2], vp[3]);
                 return true;
             } break;
-        case 0x927C: /* MakerNote */
+        case 0x927C:
             metadata_addf(c->out, key, "present (%u bytes — vendor-specific, TODO)", cnt);
             return true;
-        case 0x9286: { /* UserComment */
+        case 0x9286: {
             if (cnt >= 8) {
                 const char *text = (const char *)vp + 8;
                 size_t tlen = cnt - 8;
@@ -454,20 +441,20 @@ static bool special_gps(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
                         const uint8_t *vp, char *key, GpsAcc *g) {
     char v[128];
     switch (tag) {
-        case 0x0001: /* LatitudeRef */
+        case 0x0001:
             if (type == T_ASCII && cnt >= 1) { g->latref = (char)vp[0];
                 metadata_addf(c->out, key, "%c", (char)vp[0]); return true; }
             break;
-        case 0x0003: /* LongitudeRef */
+        case 0x0003:
             if (type == T_ASCII && cnt >= 1) { g->lonref = (char)vp[0];
                 metadata_addf(c->out, key, "%c", (char)vp[0]); return true; }
             break;
-        case 0x0005: /* AltitudeRef */
+        case 0x0005:
             g->altref = (int)read_any_int(c, type, vp);
             metadata_add(c->out, key, enum_gps_alt_ref((uint32_t)g->altref));
             return true;
-        case 0x0002: /* Latitude */
-        case 0x0004: /* Longitude */
+        case 0x0002:
+        case 0x0004:
             if (type == T_RATIONAL && cnt == 3) {
                 double d = rat_u(c, vp);
                 double m = rat_u(c, vp + 8);
@@ -479,14 +466,14 @@ static bool special_gps(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x0006: /* Altitude */
+        case 0x0006:
             if (type == T_RATIONAL && cnt >= 1) {
                 g->alt = rat_u(c, vp); g->has_alt = true;
                 snprintf(v, sizeof(v), "%.2f m", g->alt);
                 metadata_add(c->out, key, v);
                 return true;
             } break;
-        case 0x0007: /* TimeStamp */
+        case 0x0007:
             if (type == T_RATIONAL && cnt == 3) {
                 double h = rat_u(c, vp);
                 double m = rat_u(c, vp + 8);
@@ -498,8 +485,6 @@ static bool special_gps(Ctx *c, uint16_t tag, uint16_t type, uint32_t cnt,
     }
     return false;
 }
-
-/* ---------- IFD walker ---------- */
 
 static int walk_ifd(Ctx *c, uint32_t ifd_off, IfdKind kind, GpsAcc *gps);
 
@@ -546,7 +531,6 @@ static int walk_ifd(Ctx *c, uint32_t ifd_off, IfdKind kind, GpsAcc *gps) {
         uint32_t cnt   = rd32(c, e + 4);
         uint32_t val32 = rd32(c, e + 8);
 
-        /* Sub-IFD pointers: recurse, don't emit as data. */
         if (kind == IFD_IMAGE && tag == 0x8769) { walk_ifd(c, val32, IFD_EXIF, gps); continue; }
         if (kind == IFD_IMAGE && tag == 0x8825) { walk_ifd(c, val32, IFD_GPS,  gps); continue; }
         if (kind == IFD_EXIF  && tag == 0xA005) { walk_ifd(c, val32, IFD_INTEROP, gps); continue; }
@@ -567,7 +551,6 @@ static int walk_ifd(Ctx *c, uint32_t ifd_off, IfdKind kind, GpsAcc *gps) {
         if (!handled) emit_generic(c, key, type, cnt, vp);
     }
 
-    /* IFD0 may chain to IFD1 (thumbnail directory). */
     if (kind == IFD_IMAGE) {
         uint32_t next = rd32(c, c->base + eoff + 12u * count);
         if (next != 0 && next < c->len && c->ifd_depth <= 1) {
@@ -598,7 +581,6 @@ int exif_parse_tiff(const uint8_t *tiff, size_t len, MetadataList *out) {
     GpsAcc gps = {0};
     int rc = walk_ifd(&c, ifd0_off, IFD_IMAGE, &gps);
 
-    /* Derived: combined decimal coordinate. */
     if (gps.has_lat && gps.has_lon) {
         double lat = (gps.latref == 'S' || gps.latref == 's') ? -gps.lat : gps.lat;
         double lon = (gps.lonref == 'W' || gps.lonref == 'w') ? -gps.lon : gps.lon;

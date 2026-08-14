@@ -7,7 +7,7 @@
 
 #include "metadata.h"
 
-#define PARSER_MAGIC_PEEK_BYTES 32
+#define PARSER_MAGIC_PEEK_BYTES 2048
 
 typedef bool (*parser_matches_fn)(const uint8_t *buf, size_t len);
 typedef int  (*parser_parse_fn)  (const char *path, MetadataList *out);

@@ -4,15 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 
 bool jclass_matches(const uint8_t *buf, size_t len) {
     return len >= 4 && buf[0] == 0xCA && buf[1] == 0xFE
                     && buf[2] == 0xBA && buf[3] == 0xBE;
-}
-
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
 }
 
 static const char *java_version(uint16_t major) {
@@ -62,14 +59,11 @@ static void decode_access_flags(uint16_t flags, char *buf, size_t n) {
     if (pos == 0) snprintf(buf, n, "(none)");
 }
 
-/* Walk the constant pool to find the class name at the given index. */
 static const char *find_class_name(const uint8_t *buf, size_t size,
                                    uint16_t cp_count, size_t cp_start,
                                    uint16_t this_class, char *namebuf, size_t namelen) {
-    /* Build an offset table for each constant pool slot. */
     size_t off = cp_start;
     size_t *offsets = NULL;
-    /* Avoid large allocations; cap at reasonable size */
     if (cp_count > 4096) return NULL;
     offsets = (size_t *)malloc(cp_count * sizeof(size_t));
     if (!offsets) return NULL;
@@ -78,25 +72,24 @@ static const char *find_class_name(const uint8_t *buf, size_t size,
         offsets[i] = off;
         uint8_t tag = buf[off++];
         switch (tag) {
-            case 1: { /* Utf8 */
+            case 1: {
                 if (off + 2 > size) goto bail;
                 uint16_t slen = be16(buf + off);
                 off += 2 + slen;
             } break;
-            case 3: case 4: off += 4; break;     /* Integer, Float */
-            case 5: case 6: off += 8; i++; break; /* Long, Double — occupies 2 slots */
-            case 7: case 8: off += 2; break;      /* Class, String ref */
-            case 9: case 10: case 11: off += 4; break; /* Fieldref, Methodref, InterfaceMethodref */
-            case 12: off += 4; break;              /* NameAndType */
-            case 15: off += 3; break;              /* MethodHandle */
-            case 16: off += 2; break;              /* MethodType */
-            case 17: case 18: off += 4; break;     /* Dynamic, InvokeDynamic */
-            case 19: case 20: off += 2; break;     /* Module, Package */
+            case 3: case 4: off += 4; break;
+            case 5: case 6: off += 8; i++; break;
+            case 7: case 8: off += 2; break;
+            case 9: case 10: case 11: off += 4; break;
+            case 12: off += 4; break;
+            case 15: off += 3; break;
+            case 16: off += 2; break;
+            case 17: case 18: off += 4; break;
+            case 19: case 20: off += 2; break;
             default: goto bail;
         }
     }
 
-    /* this_class is a Class entry (tag 7) whose name_index points to a Utf8 */
     if (this_class == 0 || this_class >= cp_count) goto bail;
     size_t class_off = offsets[this_class];
     if (class_off + 3 > size || buf[class_off] != 7) goto bail;
@@ -109,7 +102,6 @@ static const char *find_class_name(const uint8_t *buf, size_t size,
     size_t copy = slen < namelen - 1 ? slen : namelen - 1;
     memcpy(namebuf, buf + name_off + 3, copy);
     namebuf[copy] = 0;
-    /* Replace '/' path separators with '.' for canonical class name */
     for (size_t j = 0; j < copy; j++) if (namebuf[j] == '/') namebuf[j] = '.';
     free(offsets);
     return namebuf;
@@ -133,13 +125,12 @@ int jclass_parse(const char *path, MetadataList *out) {
 
     uint16_t minor   = be16(buf + 4);
     uint16_t major   = be16(buf + 6);
-    uint16_t cp_count= be16(buf + 8); /* actual pool size = cp_count - 1 */
+    uint16_t cp_count= be16(buf + 8);
 
     metadata_addf(out, "Class File Version", "%u.%u", major, minor);
     metadata_addf(out, "Minimum Java",       "%s", java_version(major));
     metadata_addf(out, "Constant Pool Size", "%u entries", cp_count - 1);
 
-    /* Access flags and class name sit after the constant pool */
     size_t cp_start = 10;
     size_t off = cp_start;
     for (uint16_t i = 1; i < cp_count && off < size; i++) {

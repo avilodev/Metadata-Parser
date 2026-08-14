@@ -4,21 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 #include "parsers/exif.h"
 
 static const uint8_t PNG_SIG[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-
-static uint32_t be32(const uint8_t *p) {
-    return ((uint32_t)p[0] << 24) |
-           ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] <<  8) |
-           ((uint32_t)p[3]);
-}
-
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
 
 bool png_matches(const uint8_t *buf, size_t len) {
     return len >= sizeof(PNG_SIG) && memcmp(buf, PNG_SIG, sizeof(PNG_SIG)) == 0;
@@ -125,13 +115,6 @@ int png_parse(const char *path, MetadataList *out) {
         else if (memcmp(type, "sRGB", 4) == 0) handle_srgb(cdata, clen, out);
         else if (memcmp(type, "eXIf", 4) == 0) exif_parse_tiff(cdata, clen, out);
         else if (memcmp(type, "IEND", 4) == 0) break;
-        /* TODO: iTXt (international text, optional compression)
-         *       zTXt (compressed text — needs zlib)
-         *       cHRM (primary chromaticities)
-         *       bKGD (background color)
-         *       sBIT (significant bits)
-         *       hIST (palette histogram)
-         *       PLTE (palette) */
 
         off += 12 + clen;
     }

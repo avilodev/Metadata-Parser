@@ -5,21 +5,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "byteorder.h"
 #include "file_io.h"
 
-static uint16_t be16(const uint8_t *p) {
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-static uint32_t be32(const uint8_t *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16)
-         | ((uint32_t)p[2] << 8)  |  (uint32_t)p[3];
-}
-static uint64_t be64(const uint8_t *p) {
-    return ((uint64_t)be32(p) << 32) | be32(p + 4);
-}
-
-/* Mac/QuickTime epoch: Jan 1 1904. Unix epoch: Jan 1 1970.
- * Difference: 66 years = 2082844800 seconds. */
 #define MAC_EPOCH_DELTA 2082844800ULL
 
 static void fmt_mac_time(uint64_t mac_ts, char *buf, size_t n) {
@@ -42,7 +30,6 @@ static void fmt_duration(uint64_t ticks, uint32_t timescale, char *buf, size_t n
 
 bool mp4_matches(const uint8_t *buf, size_t len) {
     if (len < 12) return false;
-    /* ftyp box starts at offset 4 with type 'ftyp', or we see 'free'/'mdat'/'moov' */
     const uint8_t *t = buf + 4;
     return memcmp(t, "ftyp", 4) == 0
         || memcmp(t, "moov", 4) == 0
@@ -97,7 +84,6 @@ static void handle_mvhd(const uint8_t *d, size_t len, Mp4State *s) {
 
     if (version == 1 && len >= 36) {
         s->creation_time  = be64(d + 4);
-        /* modification_time = be64(d + 12) */
         s->timescale      = be32(d + 20);
         s->duration_ticks = be64(d + 24);
     } else if (len >= 20) {
@@ -123,8 +109,6 @@ static void handle_tkhd(const uint8_t *d, size_t len, Mp4State *s) {
     bool    enabled = (flags2 & 0x1) != 0;
     (void)enabled;
 
-    /* Width and height are 4-byte fixed-point (16.16) near the end:
-     * v0: at offset 76; v1: at offset 88 */
     size_t wh_off = (version == 1) ? 88 : 76;
     if (wh_off + 8 > len) return;
     uint32_t w_fp = be32(d + wh_off);
@@ -142,7 +126,6 @@ static void handle_hdlr(const uint8_t *d, size_t len, Mp4State *s) {
     if (len < 12) return;
     char handler[5] = {0};
     memcpy(handler, d + 8, 4);
-    /* "vide" = video, "soun" = audio, "hint" = streaming, "text" = subtitle */
     if (memcmp(handler, "vide", 4) == 0) {
         metadata_add(s->out, "Video Track", "yes");
     } else if (memcmp(handler, "soun", 4) == 0) {
@@ -154,20 +137,16 @@ static void handle_hdlr(const uint8_t *d, size_t len, Mp4State *s) {
 
 static void handle_stsd(const uint8_t *d, size_t len, Mp4State *s) {
     if (len < 16) return;
-    /* uint32_t entry_count = be32(d + 4); */
     const uint8_t *entry = d + 8;
     size_t entry_len = len - 8;
     if (entry_len < 8) return;
     char codec[5] = {0};
     memcpy(codec, entry + 4, 4);
 
-    /* Video: avc1, avc3, hvc1, hev1, av01, vp09, dvhe, ... */
     const char *video_codecs[] = {"avc1","avc3","hvc1","hev1","av01","vp09","dvhe","dvav",NULL};
     for (int i = 0; video_codecs[i]; i++) {
         if (memcmp(codec, video_codecs[i], 4) == 0) {
             memcpy(s->video_codec, codec, 5);
-            /* VisualSampleEntry: size(4) + type(4) + reserved(6) + data_ref(2)
-             *   + pre_defined(2+2+12+4+4+2+2) + width(2) + height(2) */
             if (entry_len >= 26) {
                 s->video_w = be16(entry + 24);
                 s->video_h = be16(entry + 26);
@@ -176,14 +155,10 @@ static void handle_stsd(const uint8_t *d, size_t len, Mp4State *s) {
         }
     }
 
-    /* Audio: mp4a, sowt, twos, ulaw, alaw, alac, ac-3, ec-3, Opus, ... */
     const char *audio_codecs[] = {"mp4a","sowt","twos","ulaw","alaw","alac","ac-3","ec-3","Opus",NULL};
     for (int i = 0; audio_codecs[i]; i++) {
         if (memcmp(codec, audio_codecs[i], 4) == 0) {
             memcpy(s->audio_codec, codec, 5);
-            /* AudioSampleEntry: size(4) + type(4) + reserved(6) + data_ref(2)
-             *  + reserved(8) + channel_count(2) + sample_size(2) + cid(2) + pkt_size(2)
-             *  + sample_rate_fixed(4) [high 16 = integer Hz] */
             if (entry_len >= 30) {
                 s->audio_channels    = be16(entry + 16);
                 s->audio_sample_rate = be32(entry + 24) >> 16;
@@ -193,10 +168,8 @@ static void handle_stsd(const uint8_t *d, size_t len, Mp4State *s) {
     }
 }
 
-/* iTunes metadata ilst items: box type is 4 chars; data inside via 'data' box */
 static void handle_ilst_item(const char *type, const uint8_t *d, size_t len,
                              MetadataList *out) {
-    /* Find nested 'data' box */
     if (len < 16) return;
     const char *key = NULL;
     static const char COPY = '\xa9';
@@ -218,7 +191,6 @@ static void handle_ilst_item(const char *type, const uint8_t *d, size_t len,
     else if (memcmp(type, "covr", 4) == 0) { metadata_add(out, "Cover Art", "present"); return; }
     if (!key) return;
 
-    /* Walk nested box to find 'data' */
     size_t off = 0;
     while (off + 8 <= len) {
         uint32_t bsz  = be32(d + off);
@@ -228,12 +200,10 @@ static void handle_ilst_item(const char *type, const uint8_t *d, size_t len,
             const uint8_t *payload  = d + off + 16;
             uint32_t       plen     = bsz - 16;
             if (type_indicator == 1 && plen > 0) {
-                /* UTF-8 text */
                 char *s = strndup((const char *)payload, plen);
                 metadata_add(out, key, s ? s : "");
                 free(s);
             } else if (type_indicator == 21 && plen >= 2) {
-                /* Integer (track/disc/bpm) */
                 if (plen >= 2) metadata_addf(out, key, "%u", be16(payload));
             } else if (type_indicator == 13 || type_indicator == 14) {
                 metadata_addf(out, key, "present (%u bytes, type=%u)", plen, type_indicator);
@@ -249,7 +219,6 @@ static void walk_boxes(const uint8_t *buf, size_t buf_size,
                        Mp4State *s, int depth) {
     if (depth > 8 || start >= end) return;
 
-    /* Container boxes — recurse into their content */
     static const char *CONTAINERS[] = {
         "moov","trak","mdia","minf","stbl","udta","meta","ilst",
         "dinf","edts","sinf","schi","mvex",NULL
@@ -282,15 +251,12 @@ static void walk_boxes(const uint8_t *buf, size_t buf_size,
 
         const uint8_t *d = buf + data_start;
 
-        /* Check if container */
         bool is_container = false;
         for (int i = 0; CONTAINERS[i]; i++)
             if (memcmp(type, CONTAINERS[i], 4) == 0) { is_container = true; break; }
 
         if (is_container) {
-            /* 'meta' box has a 4-byte version/flags field before its children */
             size_t child_start = data_start + (memcmp(type,"meta",4)==0 ? 4 : 0);
-            /* 'ilst' items are themselves containers keyed by tag name */
             if (memcmp(type, "ilst", 4) == 0) {
                 size_t ioff = data_start;
                 while (ioff + 8 <= data_end && ioff + 8 <= buf_size) {
@@ -309,10 +275,6 @@ static void walk_boxes(const uint8_t *buf, size_t buf_size,
         } else if (memcmp(type, "hdlr", 4) == 0) { handle_hdlr(d, data_len, s);
         } else if (memcmp(type, "stsd", 4) == 0) { handle_stsd(d, data_len, s);
         }
-        /* TODO: mdhd for per-track timescale/language (ISO 639-2)
-         *       smhd / vmhd for track type confirmation
-         *       uuid box for vendor extensions (e.g. 360 video, Dolby Vision)
-         *       pssh for DRM info */
 
         off += (size_t)box_size;
     }

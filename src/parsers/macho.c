@@ -116,7 +116,6 @@ static int parse_macho(const uint8_t *buf, size_t size,
     if (mh_flags & 0x00200000) metadata_add(out, KEY("PIE"),  "yes");
     if (mh_flags & 0x00000004) metadata_add(out, KEY("Dyldlink"), "yes");
 
-    /* Walk load commands */
     size_t off = is64 ? 32 : 28;
     uint32_t dll_count = 0;
 
@@ -126,7 +125,7 @@ static int parse_macho(const uint8_t *buf, size_t size,
         if (cmdsize < 8 || off + cmdsize > size) break;
 
         switch (cmd) {
-            case 0x21: { /* LC_UUID */
+            case 0x21: {
                 if (cmdsize >= 24) {
                     const uint8_t *u = buf + off + 8;
                     char uuid[37];
@@ -138,7 +137,7 @@ static int parse_macho(const uint8_t *buf, size_t size,
                     metadata_add(out, KEY("UUID"), uuid);
                 }
             } break;
-            case 0x2C: case 0x2D: case 0x30: case 0x25: { /* VERSION_MIN_* */
+            case 0x2C: case 0x2D: case 0x30: case 0x25: {
                 if (cmdsize >= 16) {
                     char vbuf[32];
                     fmt_version(rd32(buf + off + 8), vbuf, sizeof(vbuf));
@@ -148,7 +147,7 @@ static int parse_macho(const uint8_t *buf, size_t size,
                                                     KEY("Min watchOS"), vbuf);
                 }
             } break;
-            case 0x32: { /* LC_BUILD_VERSION */
+            case 0x32: {
                 if (cmdsize >= 24) {
                     uint32_t platform = rd32(buf + off + 8);
                     uint32_t minos    = rd32(buf + off + 12);
@@ -161,7 +160,7 @@ static int parse_macho(const uint8_t *buf, size_t size,
                     metadata_add(out, KEY("SDK Version"), vbuf);
                 }
             } break;
-            case 0x34: { /* LC_SOURCE_VERSION */
+            case 0x34: {
                 if (cmdsize >= 16) {
                     uint64_t sv = ((uint64_t)rd32(buf + off + 8) << 32)
                                 | rd32(buf + off + 12);
@@ -171,7 +170,7 @@ static int parse_macho(const uint8_t *buf, size_t size,
                 }
             } break;
             case 0x0C: case 0x80000018: case 0x80000019:
-            case 0x8000001C: case 0x26: { /* LC_LOAD_DYLIB variants */
+            case 0x8000001C: case 0x26: {
                 if (cmdsize >= 24 && dll_count < 48) {
                     uint32_t name_off = rd32(buf + off + 8);
                     if (off + name_off < size) {
@@ -190,16 +189,16 @@ static int parse_macho(const uint8_t *buf, size_t size,
                     }
                 }
             } break;
-            case 0x24: /* LC_CODE_SIGNATURE */
+            case 0x24:
                 metadata_add(out, KEY("Code Signature"), "present");
                 break;
-            case 0x28: case 0x46: /* LC_ENCRYPTION_INFO / _64 */
+            case 0x28: case 0x46:
                 if (cmdsize >= 20) {
                     uint32_t crypt_id = rd32(buf + off + 16);
                     metadata_add(out, KEY("Encrypted"), crypt_id ? "yes" : "no");
                 }
                 break;
-            case 0x80000028: { /* LC_MAIN */
+            case 0x80000028: {
                 if (cmdsize >= 24) {
                     uint64_t ep;
                     if (le) ep = ((uint64_t)rd32le(buf+off+12) << 32) | rd32le(buf+off+8);
