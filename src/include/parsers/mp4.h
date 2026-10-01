@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool mp4_matches(const uint8_t *buf, size_t len);
-int  mp4_parse(const char *path, MetadataList *out);
+int  mp4_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_MP4_H */

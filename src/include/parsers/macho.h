@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool macho_matches(const uint8_t *buf, size_t len);
-int  macho_parse(const char *path, MetadataList *out);
+int  macho_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_MACHO_H */

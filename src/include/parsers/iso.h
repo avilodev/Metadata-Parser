@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool iso9660_matches(const uint8_t *buf, size_t len);
-int  iso9660_parse(const char *path, MetadataList *out);
+int  iso9660_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_ISO_H */

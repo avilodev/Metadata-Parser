@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool sqlite_db_matches(const uint8_t *buf, size_t len);
-int  sqlite_db_parse(const char *path, MetadataList *out);
+int  sqlite_db_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_SQLITE_DB_H */

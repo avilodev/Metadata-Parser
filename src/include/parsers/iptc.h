@@ -9,6 +9,6 @@
 
 bool iptc_irb_looks_valid(const uint8_t *p, size_t len);
 
-size_t iptc_parse_irb(const uint8_t *p, size_t len, MetadataList *out);
+size_t iptc_parse_irb(const uint8_t *p, size_t len, metadata_list *out);
 
-#endif
+#endif /* PARSERS_IPTC_H */

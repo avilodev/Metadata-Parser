@@ -9,6 +9,6 @@
 
 bool icc_looks_valid(const uint8_t *p, size_t len);
 
-void icc_parse(const uint8_t *p, size_t len, MetadataList *out);
+void icc_parse(const uint8_t *p, size_t len, metadata_list *out);
 
-#endif
+#endif /* PARSERS_ICC_H */

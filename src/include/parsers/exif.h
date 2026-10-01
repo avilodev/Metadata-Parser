@@ -6,6 +6,6 @@
 
 #include "metadata.h"
 
-int exif_parse_tiff(const uint8_t *tiff, size_t len, MetadataList *out);
+int exif_parse_tiff(const uint8_t *tiff, size_t len, metadata_list *out);
 
-#endif
+#endif /* PARSERS_EXIF_H */

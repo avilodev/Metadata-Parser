@@ -6,8 +6,8 @@
 
 #include "metadata.h"
 
-void scan_embedded(const uint8_t *buf, size_t size, MetadataList *out);
+void scan_embedded(const uint8_t *buf, size_t size, metadata_list *out);
 
-void scan_fileinfo(const char *path, MetadataList *out);
+void scan_fileinfo(const char *path, metadata_list *out);
 
-#endif
+#endif /* SCAN_H */

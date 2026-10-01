@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool elf_matches(const uint8_t *buf, size_t len);
-int  elf_parse(const char *path, MetadataList *out);
+int  elf_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_ELF_H */

@@ -8,9 +8,9 @@
 #include "metadata.h"
 
 bool pcap_matches(const uint8_t *buf, size_t len);
-int  pcap_parse(const char *path, MetadataList *out);
+int  pcap_parse(const char *path, metadata_list *out);
 
 bool pcapng_matches(const uint8_t *buf, size_t len);
-int  pcapng_parse(const char *path, MetadataList *out);
+int  pcapng_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_NETCAP_H */

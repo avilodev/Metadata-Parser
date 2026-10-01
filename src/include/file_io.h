@@ -9,4 +9,4 @@ ssize_t file_io_peek(const char *path, void *buf, size_t n);
 void   *file_io_mmap(const char *path, size_t *out_size);
 void    file_io_munmap(void *addr, size_t size);
 
-#endif
+#endif /* FILE_IO_H */

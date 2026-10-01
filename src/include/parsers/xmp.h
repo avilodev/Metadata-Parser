@@ -6,6 +6,6 @@
 
 #include "metadata.h"
 
-void xmp_parse(const uint8_t *p, size_t len, MetadataList *out);
+void xmp_parse(const uint8_t *p, size_t len, metadata_list *out);
 
-#endif
+#endif /* PARSERS_XMP_H */

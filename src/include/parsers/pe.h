@@ -8,6 +8,6 @@
 #include "metadata.h"
 
 bool pe_matches(const uint8_t *buf, size_t len);
-int  pe_parse(const char *path, MetadataList *out);
+int  pe_parse(const char *path, metadata_list *out);
 
-#endif
+#endif /* PARSERS_PE_H */
